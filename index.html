@@ -442,6 +442,13 @@ function whenLabel(){
   return (S.day === "today" ? "今天" : "週" + DAY_NAMES[S.day]) + (S.slot === "now" ? "這個時間" : slot);
 }
 
+/** 頁首家數前面的說明：去過與否、有沒有開，這兩個條件兩個分頁不同，要寫出來，否則兩頁家數對不起來。 */
+function countLabel(){
+  const been = {yes:"去過", no:"沒去過"}[S.been[S.mode]];
+  if(S.open[S.mode]) return (been ? been + "、" : "") + whenLabel() + "有開的";
+  return been ? been + "的" : "符合條件";
+}
+
 function mapUrl(p){
   return "https://www.google.com/maps/search/?api=1&query=" +
          encodeURIComponent(p.addr ? p.n + " " + p.addr : p.n + " 台南");
@@ -516,7 +523,7 @@ function filter(){
 function refresh(){
   S.pool = filter();
   $("cnt").textContent = S.pool.length;
-  $("cnt-l").textContent = S.open[S.mode] ? whenLabel() + "有開的" : "符合條件";
+  $("cnt-l").textContent = countLabel();
   $("empty").innerHTML = S.open[S.mode]
     ? whenLabel() + "沒有符合的店。<br>換個時段，或把距離、價格往右調一格。"
     : "這組條件下沒有店。<br>把距離或價格往右調一格，或多選一個分類。";
