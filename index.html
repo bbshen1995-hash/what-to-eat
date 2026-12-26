@@ -389,8 +389,8 @@ const AX = {
 const $ = id => document.getElementById(id);
 const S = {dist:5, flav:5, price:5, cats:new Set(), pool:[], last:null, rolling:false,
            mode:"dice", sort:"dist", day:"today", slot:"now",
-           // 兩個分頁各記各的：隨機一家預設只挑去過、而且有開的；全部列出預設都列
-           been:{dice:"yes", list:"all"}, open:{dice:true, list:false}};
+           // 兩個分頁共用：預設只要去過、而且有開的。「全部列出」就是「隨機一家」會抽到的名單，家數一定相同
+           been:"yes", open:true};
 /* 記住上次的篩選（只存在這支手機）。時段、只挑有開的、去過與否、排除歇業不記，每次回到預設，
    免得下次打開還停在上次臨時選的條件。 */
 const KEY = "eat-dice-v1";
@@ -415,15 +415,15 @@ const mealOnly = () => S.cats.size === MEAL.length && MEAL.every(c => S.cats.has
 function isDefault(){
   return S.dist === 5 && S.flav === 5 && S.price === 5 && mealOnly()
     && !$("op-quick").checked && !$("op-ch").checked && $("op-risk").checked
-    && S.been.dice === "yes" && S.been.list === "all";
+    && S.been === "yes" && S.open;
 }
 /** 篩選列上的摘要，收起來也看得到目前卡在哪些條件。 */
 function filtText(){
   const t = [mealOnly() ? "正餐" : S.cats.size === MEAL.length + EXTRA.length ? "全部分類"
              : !S.cats.size ? "沒選分類" : S.cats.size < 3 ? [...S.cats].join("、") : S.cats.size + " 類"];
   ["dist","flav","price"].forEach(k => { if(S[k] < 5) t.push(AX[k].labs[S[k]-1]); });
-  if(S.been[S.mode] !== "all") t.push(BEEN.find(b => b[0] === S.been[S.mode])[1]);
-  if(S.open[S.mode]) t.push("只列有開的");
+  if(S.been !== "all") t.push(BEEN.find(b => b[0] === S.been)[1]);
+  if(S.open) t.push("只列有開的");
   if($("op-quick").checked) t.push("免排隊預約");
   if($("op-ch").checked) t.push("避開不愛的");
   return t.join(" ・ ");
@@ -442,10 +442,10 @@ function whenLabel(){
   return (S.day === "today" ? "今天" : "週" + DAY_NAMES[S.day]) + (S.slot === "now" ? "這個時間" : slot);
 }
 
-/** 頁首家數前面的說明：去過與否、有沒有開，這兩個條件兩個分頁不同，要寫出來，否則兩頁家數對不起來。 */
+/** 頁首家數前面的說明：去過與否、有沒有開，不寫出來會看不懂家數怎麼算的。 */
 function countLabel(){
-  const been = {yes:"去過", no:"沒去過"}[S.been[S.mode]];
-  if(S.open[S.mode]) return (been ? been + "、" : "") + whenLabel() + "有開的";
+  const been = {yes:"去過", no:"沒去過"}[S.been];
+  if(S.open) return (been ? been + "、" : "") + whenLabel() + "有開的";
   return been ? been + "的" : "符合條件";
 }
 
@@ -511,11 +511,11 @@ function filter(){
     if(!S.cats.has(p.cat)) return false;
     if(p.dist > S.dist || p.flav > S.flav || p.price > S.price) return false;
     if($("op-risk").checked && p.risk) return false;
-    if(S.been[S.mode] === "yes" && !p.been) return false;
-    if(S.been[S.mode] === "no" && p.been) return false;
+    if(S.been === "yes" && !p.been) return false;
+    if(S.been === "no" && p.been) return false;
     if($("op-ch").checked && p.noCH) return false;
     if($("op-quick").checked && (p.queue || p.book)) return false;
-    if(S.open[S.mode] && openNow(p) === false) return false;
+    if(S.open && openNow(p) === false) return false;
     return true;
   });
 }
@@ -524,7 +524,7 @@ function refresh(){
   S.pool = filter();
   $("cnt").textContent = S.pool.length;
   $("cnt-l").textContent = countLabel();
-  $("empty").innerHTML = S.open[S.mode]
+  $("empty").innerHTML = S.open
     ? whenLabel() + "沒有符合的店。<br>換個時段，或把距離、價格往右調一格。"
     : "這組條件下沒有店。<br>把距離或價格往右調一格，或多選一個分類。";
   $("roll").disabled = S.pool.length === 0;
@@ -533,6 +533,7 @@ function refresh(){
   $("filt-sum").textContent = filtText();
   $("reset").classList.toggle("show", !isDefault());
   syncBar();
+  markSort();
   renderList();
   save();
 }
@@ -568,8 +569,8 @@ function buildWhen(){
   const isWeekend = t.wd === 0 || t.wd === 6;
   $("whint").innerHTML = "看的是 <b>週" + DAY_NAMES[t.wd] + " " + hh + ":" + mm + "</b>"
     + (isWeekend ? "（假日時段）" : "")
-    + (S.open[S.mode] ? "，沒開的店已經篩掉。" : "，勾下面那項才會篩掉沒開的店。");
-  $("op-open").checked = S.open[S.mode];
+    + (S.open ? "，沒開的店已經篩掉。" : "，勾下面那項才會篩掉沒開的店。");
+  $("op-open").checked = S.open;
 }
 
 function buildBeen(){
@@ -577,21 +578,29 @@ function buildBeen(){
   host.innerHTML = "";
   BEEN.forEach(([k, label]) => {
     const b = document.createElement("button");
-    b.className = "wchip" + (S.been[S.mode] === k ? " on" : "");
+    b.className = "wchip" + (S.been === k ? " on" : "");
     b.textContent = label;
-    b.onclick = () => { S.been[S.mode] = k; buildBeen(); refresh(); };
+    b.onclick = () => { S.been = k; buildBeen(); refresh(); };
     host.appendChild(b);
   });
 }
 
 /** 選了非「今天／現在」就自動把篩選打開，否則畫面不會有反應。 */
 function afterWhen(autoCheck){
-  if(autoCheck) S.open[S.mode] = true;
+  if(autoCheck) S.open = true;
   buildWhen();
   refresh();
 }
 
 /* ══ 全部列出 ══════════════════════════════ */
+/** 只列有開的時候，「有開的先」排不出差別：收起來，記住的若是它就照距離排。 */
+const sortKey = () => S.open && S.sort === "open" ? "dist" : S.sort;
+function markSort(){
+  document.querySelectorAll(".sort").forEach(x => {
+    x.hidden = S.open && x.dataset.s === "open";
+    x.classList.toggle("on", x.dataset.s === sortKey());
+  });
+}
 function sorted(){
   const orank = p => { const o = openNow(p);
     return o === true ? 0 : o === "maybe" ? 1 : o === null ? 2 : 3; };
@@ -599,7 +608,7 @@ function sorted(){
                 price:p => [p.price, p.avg == null ? 9999 : p.avg, p.dist],
                 flav:p => [p.flav, p.dist, p.price],
                 open:p => [orank(p), p.dist, p.price]};
-  const k = rank[S.sort];
+  const k = rank[sortKey()];
   return S.pool.slice().sort((a,b) => {
     const x = k(a), y = k(b);
     for(let i = 0; i < x.length; i++) if(x[i] !== y[i]) return x[i] - y[i];
@@ -739,7 +748,7 @@ bindAxis("dist", $("ax-dist"), $("lab-dist"), $("tk-dist"));
 bindAxis("flav", $("ax-flav"), $("lab-flav"), $("tk-flav"));
 bindAxis("price", $("ax-price"), $("lab-price"), $("tk-price"));
 ["op-ch","op-quick","op-risk"].forEach(id => $(id).onchange = refresh);
-$("op-open").onchange = e => { S.open[S.mode] = e.target.checked; buildWhen(); refresh(); };
+$("op-open").onchange = e => { S.open = e.target.checked; buildWhen(); refresh(); };
 document.addEventListener("visibilitychange", () => {
   if(!document.hidden && !S.rolling){ buildWhen(); refresh(); }
 });
@@ -749,8 +758,6 @@ $("tab-dice").onclick = () => setMode("dice");
 $("tab-list").onclick = () => setMode("list");
 buildBeen();
 buildWhen();
-const markSort = () => document.querySelectorAll(".sort").forEach(x =>
-  x.classList.toggle("on", x.dataset.s === S.sort));
 document.querySelectorAll(".sort").forEach(b => b.onclick = () => {
   S.sort = b.dataset.s; markSort(); renderList(); save();
 });
@@ -770,7 +777,7 @@ $("filt").onclick = () => {
 $("reset").onclick = () => {
   S.dist = S.flav = S.price = 5;
   S.cats = new Set(MEAL);
-  S.been = {dice:"yes", list:"all"}; S.open = {dice:true, list:false};
+  S.been = "yes"; S.open = true;
   S.day = "today"; S.slot = "now";
   $("op-quick").checked = $("op-ch").checked = false; $("op-risk").checked = true;
   buildChips(); buildBeen(); buildWhen(); AXUPD.forEach(f => f());
